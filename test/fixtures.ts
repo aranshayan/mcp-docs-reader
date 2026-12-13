@@ -1,18 +1,38 @@
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
 
-/** Builds a valid minimal PDF with one text line per page. */
-export function makePdf(lines: string[]): Buffer {
+/** Builds a valid minimal PDF with optional image-only or mixed pages. Image indices are zero-based. */
+export function makePdf(lines: string[], imagePages: number[] = [], oversizedImagePages: number[] = []): Buffer {
   const objs: string[] = [];
   const n = lines.length;
   objs.push("<< /Type /Catalog /Pages 2 0 R >>");
   objs.push(`<< /Type /Pages /Kids [${lines.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${n} >>`);
   objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const imageId = 4 + n * 2;
+  const oversizedImageId = imageId + Number(imagePages.length > 0);
   lines.forEach((line, i) => {
-    const stream = `BT /F1 18 Tf 72 700 Td (${line.replace(/[()\\]/g, "\\$&")}) Tj ET`;
-    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    const hasImage = imagePages.includes(i);
+    const hasOversizedImage = oversizedImagePages.includes(i);
+    const image = (hasImage ? "q 128 0 0 128 72 530 cm /Im0 Do Q " : "")
+      + (hasOversizedImage ? "q 128 0 0 128 250 530 cm /Im1 Do Q " : "");
+    const text = line ? `BT /F1 18 Tf 24 TL 72 700 Td ${line.split("\n").map(
+      (part) => `(${part.replace(/[()\\]/g, "\\$&")}) Tj`,
+    ).join(" T* ")} ET` : "";
+    const stream = image + text;
+    const refs = (hasImage ? ` /Im0 ${imageId} 0 R` : "") + (hasOversizedImage ? ` /Im1 ${oversizedImageId} 0 R` : "");
+    const resources = refs ? ` /XObject <<${refs} >>` : "";
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >>${resources} >> /Contents ${5 + i * 2} 0 R >>`);
     objs.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
   });
+  if (imagePages.length) {
+    const pixels = "ff0000ff0000ffff".repeat(8) + ">";
+    objs.push(`<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${pixels.length} >>\nstream\n${pixels}\nendstream`);
+  }
+  if (oversizedImagePages.length) {
+    // A valid, compressed, 1-bit 8,128 x 4,000 source. Keep the encoded fixture small.
+    const pixels = "81ff".repeat(31_750) + "80>";
+    objs.push(`<< /Type /XObject /Subtype /Image /Width 8128 /Height 4000 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter [/ASCIIHexDecode /RunLengthDecode] /Length ${pixels.length} >>\nstream\n${pixels}\nendstream`);
+  }
   let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objs.forEach((o, i) => {

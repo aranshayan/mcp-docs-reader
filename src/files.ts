@@ -28,14 +28,14 @@ export async function resolveAllowed(input: string, roots: string[]): Promise<st
   return abs;
 }
 
-export async function readAllowedFile(input: string, roots: string[], exts: string[]): Promise<{ abs: string; data: Buffer }> {
+export async function readAllowedFile(input: string, roots: string[], exts: string[], signal?: AbortSignal): Promise<{ abs: string; data: Buffer }> {
   const abs = await resolveAllowed(input, roots);
   const ext = path.extname(abs).toLowerCase();
   if (!exts.includes(ext)) throw new DocError(`Expected a ${exts.join("/")} file, got "${ext || "no extension"}".`);
   const st = await stat(abs);
   if (!st.isFile()) throw new DocError("Not a file.");
   if (st.size > MAX_FILE_BYTES) throw new DocError(`File is ${Math.round(st.size / 1048576)} MB; the limit is ${MAX_FILE_BYTES / 1048576} MB.`);
-  return { abs, data: await readFile(abs) };
+  return { abs, data: await readFile(abs, { signal }) };
 }
 
 export const DOC_EXTS = [".pdf", ".docx", ".xlsx", ".csv", ".tsv", ".md", ".txt"];
