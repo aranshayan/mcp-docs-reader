@@ -40,13 +40,18 @@ export function createServer(roots: string[]): McpServer {
     });
 
   tool("read_pdf", "Read PDF", "Extract text from a PDF, page by page. Scanned (image-only) PDFs have no text layer and return empty pages.",
-    { path: z.string(), pages: z.string().optional().describe('Pages, e.g. "1-3,5". Default: first 20.'), max_chars: z.number().int().min(500).max(200_000).default(40_000) },
+    { path: z.string(), pages: z.string().optional().describe('Pages, e.g. "1-3,5". Default: up to the first 50; at most 50 per call.'), max_chars: z.number().int().min(500).max(200_000).default(40_000) },
     async ({ path: p, pages, max_chars }) => {
       const { data } = await readAllowedFile(p, roots, [".pdf"]);
-      const r = await pdfPages(data, (count) => parsePages(pages, count, 50));
+      let requested = 0;
+      const r = await pdfPages(data, (count) => {
+        // With no spec, the whole document is what was asked for.
+        requested = pages ? parsePages(pages, count, count).length : count;
+        return parsePages(pages, count, 50);
+      });
       let budget = max_chars ?? 40_000;
       const out: typeof r.pages = [];
-      let truncated = false;
+      let truncated = requested > r.pages.length;
       for (const pg of r.pages) {
         if (budget <= 0) { truncated = true; break; }
         out.push({ page: pg.page, text: pg.text.slice(0, budget) });
@@ -54,7 +59,7 @@ export function createServer(roots: string[]): McpServer {
         budget -= pg.text.length;
       }
       const empty = out.every((x) => x.text === "");
-      return json({ title: r.title, pageCount: r.pageCount, pages: out, truncated, ...(empty ? { note: "No text found: the PDF may be scanned images (OCR is not supported)." } : {}) });
+      return json({ title: r.title, pageCount: r.pageCount, pages: out, truncated, ...(empty ? { note: "No text found: the PDF may be scanned images (OCR is not supported)." } : requested > r.pages.length ? { note: `Read ${r.pages.length} of ${requested} requested pages. Call again with pages starting at ${r.pages.at(-1)!.page + 1}.` } : {}) });
     });
 
   tool("read_docx", "Read Word document", "Read a .docx as Markdown (headings, lists, tables, links) or plain text. Long documents are paginated.",

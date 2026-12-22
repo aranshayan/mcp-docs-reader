@@ -65,12 +65,19 @@ function cellValue(v: ExcelJS.CellValue): unknown {
   return v;
 }
 
+/** Index of the last column holding a value. `actualColumnCount` only counts them, so it drops columns after a gap. */
+function lastColumn(ws: ExcelJS.Worksheet): number {
+  let width = 0;
+  ws.eachRow((row) => row.eachCell((_cell, col) => (width = Math.max(width, col))));
+  return width;
+}
+
 export async function xlsxSheets(data: Buffer): Promise<Array<{ name: string; rows: number; columns: number }>> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(data as never).catch((e: Error) => {
     throw new DocError(`Could not read .xlsx: ${e.message}`);
   });
-  return wb.worksheets.map((s) => ({ name: s.name, rows: s.actualRowCount, columns: s.actualColumnCount }));
+  return wb.worksheets.map((s) => ({ name: s.name, rows: s.actualRowCount, columns: lastColumn(s) }));
 }
 
 export async function xlsxTable(data: Buffer, sheet: string | undefined, startRow: number, maxRows: number): Promise<Table> {
@@ -80,7 +87,7 @@ export async function xlsxTable(data: Buffer, sheet: string | undefined, startRo
   });
   const ws = sheet ? wb.getWorksheet(sheet) : wb.worksheets[0];
   if (!ws) throw new DocError(`Sheet "${sheet}" not found. Available: ${wb.worksheets.map((s) => s.name).join(", ")}.`);
-  const width = ws.actualColumnCount;
+  const width = lastColumn(ws);
   const all: unknown[][] = [];
   ws.eachRow({ includeEmpty: false }, (row) => {
     all.push(Array.from({ length: width }, (_, i) => cellValue(row.getCell(i + 1).value)));
