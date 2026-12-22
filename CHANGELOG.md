@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - `read_spreadsheet` no longer drops `.xlsx` columns that follow an empty column.
 - `read_pdf` reports `truncated` when a document has more pages than one call returns, and its description states the real default (50).
